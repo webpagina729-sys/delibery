@@ -8,8 +8,7 @@
     "test": "node --no-warnings --test --test-reporter=spec pruebas/servidor.test.js",
     "local": "node --no-warnings pruebas/servidor_local.mjs",
     "migrar": "wrangler d1 migrations apply delivery-ways --remote",
-    "deploy": "wrangler deploy",
-    "dominio": "wrangler deploy --domain enviosadomicilio.revendeways.shop"
+    "deploy": "wrangler deploy"
   },
   "devDependencies": {
     "wrangler": "^4.174.0"
