@@ -1,0 +1,28 @@
+name = "workerdelibery"
+main = "src/worker.js"
+compatibility_date = "2026-06-01"
+compatibility_flags = ["global_fetch_strictly_public"]
+
+[assets]
+directory = "./publico"
+binding = "ASSETS"
+run_worker_first = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "delivery-ways"
+database_id = "COMPLETAR_CON_CONFIGURAR"
+migrations_dir = "migraciones"
+
+[[r2_buckets]]
+binding = "FOTOS"
+bucket_name = "delivery-ways-fotos"
+
+[[services]]
+binding = "WAYSHOP"
+service = "redsocialworker"
+
+[vars]
+URL_DELIVERY = "https://enviosadomicilio.revendeways.shop"
+URL_WAYSHOP = "https://wayshop.revendeways.shop"
+VAPID_CONTACTO = "mailto:soporte@revendeways.shop"
