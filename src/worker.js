@@ -69,12 +69,15 @@ const horarioTexto = d => (d.desde && d.hasta ? `de ${d.desde.replace(/^0/, '')}
 async function resumen(env, d) {
   const c = await una(env, 'SELECT COUNT(*) AS n, COALESCE(AVG(estrellas), 0) AS prom FROM calificaciones WHERE delivery_id = ?', d.id);
   const neg = await una(env, "SELECT COUNT(*) AS n FROM vinculos WHERE delivery_id = ? AND estado = 'activo'", d.id);
+  const est = await una(env, `SELECT SUM(CASE WHEN p.estado IN ('nuevo', 'en_camino') AND p.preparando_en < ? THEN 1 ELSE 0 END) AS pend, SUM(CASE WHEN p.estado = 'no_llego' THEN 1 ELSE 0 END) AS nol
+    FROM pedidos p JOIN vinculos v ON v.id = p.vinculo_id WHERE v.delivery_id = ?`, Date.now() - DIA, d.id);
   return {
     id: d.id, nombre: d.nombre, foto: d.foto, ciudad: d.ciudad, provincia: d.provincia, vehiculo: d.vehiculo, bio: d.bio,
     turnos: { manana: !!d.manana, tarde: !!d.tarde, noche: !!d.noche, siempre: !!d.siempre }, desde: d.desde, hasta: d.hasta,
     turnosTexto: turnosTexto(d), horarioTexto: horarioTexto(d), disponible: !!d.disponible,
     entregas: d.entregas, tiempoMin: d.entregas ? Math.max(1, Math.round(d.tiempo_total / d.entregas)) : 0,
     estrellas: Math.round(num(c && c.prom) * 10) / 10, calificaciones: num(c && c.n), negocios: num(neg && neg.n),
+    alta: d.creado, pendientes: num(est && est.pend), noLlegaron: num(est && est.nol),
   };
 }
 
@@ -252,7 +255,8 @@ ruta('POST', '/api/pedidos/:id/estado', async ({ req, env, p, ctx }) => {
   const d = await sesion(req, env), b = await cuerpo(req);
   const x = await una(env, `${SQL_PEDIDOS} AND p.id = ?`, d.id, p.id);
   if (!x) falla(404, 'No encontramos ese pedido.');
-  const sig = { nuevo: 'en_camino', en_camino: 'entregado' }[x.estado];
+  if (x.estado === 'nuevo') falla(400, 'Esperá que el negocio te despache el envío: ahí pasa a «Envío aprobado».');
+  const sig = { en_camino: 'entregado' }[x.estado];
   if (b.estado !== sig) falla(400, x.estado === 'entregado' ? 'Este pedido ya fue entregado.' : 'Ese paso no corresponde.');
   const ahora = Date.now();
   if (sig === 'en_camino') await correr(env, "UPDATE pedidos SET estado = 'en_camino', en_camino_en = ? WHERE id = ?", ahora, x.id);
@@ -352,6 +356,29 @@ ruta('POST', '/interno/pedido', async ({ req, env, ctx }) => {
     pid, v.id, nid, origen, ext, JSON.stringify(cliente), JSON.stringify(items), Math.round(num(b.total)), v.precio_viaje, ahora, Math.round(num(b.preparandoEn)) || ahora);
   if (v.estado === 'activo' && v.delivery_id) await avisar(env, ctx, v.delivery_id, 'pedido', `Nuevo envío de ${v.negocio_nombre}: ${cliente.direccion}.`, '/#/pedidos');
   return { id: pid, estado: 'nuevo', enEspera: v.estado !== 'activo' };
+});
+ruta('GET', '/interno/delivery/:id', async ({ env, p }) => {
+  const d = await una(env, 'SELECT * FROM deliverys WHERE id = ?', limpio(p.id, 40));
+  if (!d) falla(404, 'Ese delivery ya no está disponible');
+  const cal = await todas(env, 'SELECT negocio_nombre, estrellas, texto, creado FROM calificaciones WHERE delivery_id = ? ORDER BY creado DESC LIMIT 20', d.id);
+  return { delivery: { ...(await resumen(env, d)), telefono: d.telefono }, calificaciones: cal.map(c => ({ negocio: c.negocio_nombre, estrellas: c.estrellas, texto: c.texto, creado: c.creado })) };
+});
+ruta('POST', '/interno/enviado', async ({ req, env, ctx }) => {
+  const b = await cuerpo(req), origen = b.origen === 'rw' ? 'rw' : 'wayshop', ext = limpio(b.externo, 80);
+  const x = await una(env, 'SELECT p.*, v.delivery_id, v.negocio_nombre FROM pedidos p JOIN vinculos v ON v.id = p.vinculo_id WHERE p.origen = ? AND p.externo = ?', origen, ext);
+  if (!x) falla(404, 'Este pedido no está en Delivery Ways', { sinPedido: true });
+  if (x.estado !== 'nuevo') return { estado: x.estado };
+  await correr(env, "UPDATE pedidos SET estado = 'en_camino', en_camino_en = ? WHERE id = ?", Date.now(), x.id);
+  const c = JSON.parse(x.cliente || '{}');
+  if (x.delivery_id) await avisar(env, ctx, x.delivery_id, 'aprobado', `¡Envío aprobado! ${x.negocio_nombre} te despachó el pedido para ${c.direccion || 'el cliente'}. Cuando lo entregues, tocá «Pedido entregado».`, '/#/pedidos');
+  return { estado: 'en_camino' };
+});
+ruta('POST', '/interno/no-llego', async ({ req, env }) => {
+  const b = await cuerpo(req), origen = b.origen === 'rw' ? 'rw' : 'wayshop', ext = limpio(b.externo, 80);
+  const x = await una(env, 'SELECT id FROM pedidos WHERE origen = ? AND externo = ?', origen, ext);
+  if (!x) return { ok: true };
+  await correr(env, "UPDATE pedidos SET estado = 'no_llego' WHERE id = ?", x.id);
+  return { ok: true };
 });
 ruta('POST', '/interno/estados', async ({ req, env }) => {
   const b = await cuerpo(req), l = (Array.isArray(b.externos) ? b.externos : []).slice(0, 100).map(x => limpio(x, 80));
