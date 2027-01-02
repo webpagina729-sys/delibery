@@ -243,15 +243,15 @@ dialog.compacto { text-align: center; width: min(340px, calc(100vw - 24px)); }
   async function verPedidos() {
     vista.innerHTML = '<h1 class="cinta-tit">Mis envíos</h1><div class="cargando"></div>';
     let l = []; try { l = (await api('GET', '/api/pedidos')).pedidos; } catch (e) { vista.innerHTML = `<h1 class="cinta-tit">Mis envíos</h1><div class="caja vacio"><b>No se pudieron cargar</b>${esc(e.message)}</div>`; return; }
-    const T = [['nuevo', 'Nuevos'], ['en_camino', 'En camino'], ['entregado', 'Entregados']];
+    const T = [['nuevo', 'Nuevos'], ['en_camino', 'Envío aprobado'], ['entregado', 'Entregados']];
     const pintar = () => {
       const v = l.filter(p => p.estado === pestPed);
       vista.innerHTML = `<h1 class="cinta-tit">Mis envíos</h1><section class="caja"><div class="tabs" role="tablist">${T.map(([k, n]) => `<button type="button" role="tab" data-t="${k}" aria-selected="${k === pestPed}">${n}<b>${l.filter(p => p.estado === k).length}</b></button>`).join('')}</div>
-        ${v.length ? v.map(tarjeta).join('') : `<div class="vacio">${ico('pedido')}<b>${pestPed === 'nuevo' ? 'No tenés envíos nuevos' : pestPed === 'en_camino' ? 'Nada en camino' : 'Todavía no entregaste pedidos'}</b>${pestPed === 'nuevo' ? 'Cuando un negocio prepare un pedido a domicilio te llega acá y en tu celular.' : ''}</div>`}</section>`;
+        ${v.length ? v.map(tarjeta).join('') : `<div class="vacio">${ico('pedido')}<b>${pestPed === 'nuevo' ? 'No tenés envíos nuevos' : pestPed === 'en_camino' ? 'No tenés envíos aprobados' : 'Todavía no entregaste pedidos'}</b>${pestPed === 'nuevo' ? 'Cuando un negocio prepare un pedido a domicilio te llega acá y en tu celular.' : ''}</div>`}</section>`;
     };
     const tarjeta = p => {
       const c = p.cliente, dir = [c.direccion, c.ciudad].filter(Boolean).join(', ');
-      const sig = { nuevo: ['en_camino', 'Salgo: En camino', 'pri'], en_camino: ['entregado', 'Pedido entregado', 'sec'] }[p.estado];
+      const sig = { en_camino: ['entregado', 'Pedido entregado', 'sec'] }[p.estado];
       return `<article class="ped" data-id="${esc(p.id)}"><div class="ped-cab"><b class="un">${esc(p.negocio.nombre)}</b><span class="chip ${p.origen === 'rw' ? 'rw' : 'ws'}">${p.origen === 'rw' ? 'Revende Ways' : 'Wayshop'}</span><span class="tiempo">${hace(p.estado === 'entregado' ? p.entregadoEn : p.preparandoEn)}</span></div>
         <div class="ped-dir">${ico('pin')}<div><b>${esc(c.nombre || 'Cliente')}</b> · ${esc(dir)}${c.referencia ? `<small>${esc(c.referencia)}</small>` : ''}</div></div>
         ${p.items.length ? `<ul class="ped-items">${p.items.map(i => `<li>${i.cantidad} × ${esc(i.nombre)}</li>`).join('')}</ul>` : ''}
@@ -259,7 +259,7 @@ dialog.compacto { text-align: center; width: min(340px, calc(100vw - 24px)); }
         ${p.estado !== 'entregado' ? `<div class="ped-acc"><a class="btn claro" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dir)}">${ico('mapa')}Cómo llegar</a>
           <a class="btn claro" ${c.telefono ? `target="_blank" rel="noopener" href="https://wa.me/${esc(c.telefono)}"` : 'aria-disabled="true"'}>${ico('wa')}Cliente</a>
           <a class="btn claro" ${p.negocio.telefono ? `target="_blank" rel="noopener" href="https://wa.me/${esc(p.negocio.telefono)}"` : 'aria-disabled="true"'}>${ico('wa')}Negocio</a></div>
-          <div class="ped-sig"><button class="btn ${sig[2]} ancho" type="button" data-sig="${sig[0]}">${ico('check')}${sig[1]}</button></div>` : `<p class="sub" style="margin-top:6px">Entregado ${hace(p.entregadoEn)}. El cliente confirma que lo recibió desde su cuenta.</p>`}</article>`;
+          <div class="ped-sig">${sig ? `<button class="btn ${sig[2]} ancho" type="button" data-sig="${sig[0]}">${ico('check')}${sig[1]}</button>` : '<p class="sub" style="margin:0">El negocio lo está preparando. Cuando te lo despache, pasa a «Envío aprobado».</p>'}</div>` : `<p class="sub" style="margin-top:6px">Entregado ${hace(p.entregadoEn)}. El cliente confirma que lo recibió desde su cuenta.</p>`}</article>`;
     };
     pintar();
     vista.onclick = async e => {
@@ -268,7 +268,7 @@ dialog.compacto { text-align: center; width: min(340px, calc(100vw - 24px)); }
       const art = b.closest('.ped'), p = l.find(x => x.id === art.dataset.id);
       if (b.dataset.sig === 'entregado' && !(await confirmar('¿Entregaste el pedido?', `Confirmá que ${p.cliente.nombre || 'el cliente'} ya lo tiene. El negocio y el cliente reciben el aviso.`, 'Sí, entregado'))) return;
       b.disabled = true;
-      try { const r = await api('POST', `/api/pedidos/${encodeURIComponent(p.id)}/estado`, { estado: b.dataset.sig }); Object.assign(p, r.pedido); toast(r.pedido.estado === 'entregado' ? '¡Pedido entregado!' : 'Avisamos que vas en camino'); pintar(); }
+      try { const r = await api('POST', `/api/pedidos/${encodeURIComponent(p.id)}/estado`, { estado: b.dataset.sig }); Object.assign(p, r.pedido); toast('¡Pedido entregado!'); pintar(); }
       catch (y) { b.disabled = false; toast(y.message); }
     };
   }
