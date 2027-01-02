@@ -119,7 +119,7 @@ test('Vínculo: el delivery tiene que ser de la misma ciudad que el negocio; la 
   assert.equal((await x.api('POST', '/interno/vinculo', { interno: true, body: { ...negocio(), telefono: TEL, precioViaje: 100 } })).s, 400);
 });
 
-test('Pedidos: misma ciudad, en espera hasta vincular, Nuevo → En camino → Entregado y aviso a Wayshop', async () => {
+test('Pedidos: misma ciudad, en espera hasta vincular, Nuevo → Envío aprobado (lo marca el negocio) → Entregado y aviso a Wayshop', async () => {
   const x = armar();
   assert.equal((await x.api('POST', '/interno/pedido', { interno: true, body: pedido() })).s, 409);
   const p = await proponer(x);
@@ -134,8 +134,10 @@ test('Pedidos: misma ciudad, en espera hasta vincular, Nuevo → En camino → E
   let l = (await x.api('GET', '/api/pedidos', { token: t })).pedidos;
   assert.equal(l.length, 1); assert.equal(l[0].precioViaje, 3500); assert.equal(l[0].cliente.direccion, 'Mitre 55'); assert.equal(l[0].negocio.nombre, 'Lucía Moda');
   assert.equal((await x.api('POST', `/api/pedidos/${l[0].id}/estado`, { token: t, body: { estado: 'entregado' } })).s, 400);
-  assert.equal((await x.api('POST', `/api/pedidos/${l[0].id}/estado`, { token: t, body: { estado: 'en_camino' } })).pedido.estado, 'en_camino');
-  assert.deepEqual([x.llamadasWayshop.at(-1).cuerpo.estado, x.llamadasWayshop.at(-1).cuerpo.externo], ['en_camino', 'w_1']);
+  assert.equal((await x.api('POST', `/api/pedidos/${l[0].id}/estado`, { token: t, body: { estado: 'en_camino' } })).s, 400);
+  assert.equal((await x.api('POST', '/interno/enviado', { interno: true, body: { origen: 'wayshop', externo: 'w_1' } })).estado, 'en_camino');
+  assert.match((await x.api('GET', '/api/avisos', { token: t })).avisos[0].texto, /Envío aprobado/);
+  assert.equal((await x.api('POST', '/interno/enviado', { interno: true, body: { origen: 'wayshop', externo: 'nada' } })).s, 404);
   assert.equal((await x.api('POST', `/api/pedidos/${l[0].id}/estado`, { token: t, body: { estado: 'entregado' } })).pedido.estado, 'entregado');
   assert.equal(x.llamadasWayshop.at(-1).cuerpo.estado, 'entregado');
   const yo = (await x.api('GET', '/api/yo', { token: t })).perfil;
@@ -147,6 +149,13 @@ test('Pedidos: misma ciudad, en espera hasta vincular, Nuevo → En camino → E
   assert.equal((await x.api('POST', `/api/pedidos/${l[0].id}/estado`, { token: t2, body: { estado: 'entregado' } })).s, 404);
   const est = await x.api('POST', '/interno/estados', { interno: true, body: { externos: ['w_1', 'w_2'] } });
   assert.equal(est.estados.w_1.estado, 'entregado'); assert.equal(est.estados.w_2.estado, 'nuevo');
+  const yoId = (await x.api('GET', '/api/yo', { token: t })).perfil.id;
+  await x.api('POST', '/interno/pedido', { interno: true, body: pedido({ externo: 'w_3', preparandoEn: Date.now() - 30 * 3600e3 }) });
+  await x.api('POST', '/interno/no-llego', { interno: true, body: { origen: 'wayshop', externo: 'w_2' } });
+  const f = await x.api('GET', '/interno/delivery/' + yoId, { interno: true });
+  assert.equal(f.delivery.entregas, 1); assert.equal(f.delivery.pendientes, 1); assert.equal(f.delivery.noLlegaron, 1);
+  assert.equal(f.delivery.telefono, '5492914123456'); assert.ok(f.delivery.alta > 0);
+  assert.equal((await x.api('GET', '/interno/delivery/' + yoId)).s, 401);
 });
 
 test('Buscar Delivery: misma ciudad, disponibles y horarios que coinciden (los completos primero)', async () => {
@@ -173,7 +182,7 @@ test('Calificar: solo después de una entrega; perfil público sin celular y con
   assert.equal((await x.api('POST', '/interno/calificar', { interno: true, body: { deliveryId: yo.id, negocioId: 'neg1', estrellas: 5 } })).s, 403);
   await x.api('POST', '/interno/pedido', { interno: true, body: pedido({ externo: 'w_9', preparandoEn: Date.now() - 30 * 60000 }) });
   const id = (await x.api('GET', '/api/pedidos', { token: t })).pedidos[0].id;
-  await x.api('POST', `/api/pedidos/${id}/estado`, { token: t, body: { estado: 'en_camino' } });
+  await x.api('POST', '/interno/enviado', { interno: true, body: { origen: 'wayshop', externo: 'w_9' } });
   await x.api('POST', `/api/pedidos/${id}/estado`, { token: t, body: { estado: 'entregado' } });
   assert.equal((await x.api('POST', '/interno/calificar', { interno: true, body: { deliveryId: yo.id, negocioId: 'neg1', negocioNombre: 'Lucía Moda', estrellas: 5, texto: 'Rapidísimo' } })).s, 200);
   const pub = await x.api('GET', '/api/publico/' + yo.id);
